@@ -1,0 +1,25 @@
+# Blue Yeti USB Microphone — grant user-level access to HID interface
+# Install: sudo cp 70-blueyeti.rules /etc/udev/rules.d/
+# Reload:  sudo udevadm control --reload-rules && sudo udevadm trigger
+
+# Blue Microphones — Blue Yeti (original)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="b58e", ATTRS{idProduct}=="9e84", MODE="0666"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="b58e", ATTRS{idProduct}=="9e84", MODE="0666"
+
+# Blue Yeti Nano
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="b58e", ATTRS{idProduct}=="9e82", MODE="0666"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="b58e", ATTRS{idProduct}=="9e82", MODE="0666"
+
+# Blue Yeti X
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="b58e", ATTRS{idProduct}=="9e8b", MODE="0666"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="b58e", ATTRS{idProduct}=="9e8b", MODE="0666"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="b58e", ATTRS{idProduct}=="9e8c", MODE="0666"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="b58e", ATTRS{idProduct}=="9e8c", MODE="0666"
+
+# Logitech-branded Blue Yeti variants (post-acquisition)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="0ab7", MODE="0666"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="0ab7", MODE="0666"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="0abe", MODE="0666"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="0abe", MODE="0666"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="0ab5", MODE="0666"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="0ab5", MODE="0666"

@@ -1,0 +1,12 @@
+[Unit]
+Description=Blue Yeti Auto-Configure (apply saved settings on plug-in)
+After=sound.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/blueyeti-cli preset silent_monitor
+# Adjust the preset above or replace with specific commands, e.g.:
+#   ExecStart=/usr/local/bin/blueyeti-cli sidetone off
+
+[Install]
+WantedBy=default.target
