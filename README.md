@@ -1,6 +1,6 @@
 # 🎙 Blue Yeti Control Panel for Linux
 
-A native control application for the Blue Yeti USB microphone on Linux Mint (and other Debian/Ubuntu-based distros). Provides full control over **sidetone (audio feedback)**, gain, polar pattern, mute, and headphone volume — all the features normally locked behind Blue's Windows/macOS software.
+A native control application for the Blue Yeti USB microphone on Linux Mint (and other Debian/Ubuntu-based distros). Controls **sidetone (audio feedback)**, recording gain, mute, and headphone volume — settings normally locked behind Blue's Windows/macOS software.
 
 ## The Problem
 
@@ -10,7 +10,7 @@ The Blue Yeti has no official Linux driver or control software. On Linux:
 - Gain and headphone volume are buried in ALSA mixer commands
 - No presets or persistent configuration
 
-This tool solves all of that.
+This tool solves all of that except the pattern knob: no model's USB pattern control has been verified yet (see [How It Works](#how-it-works)).
 
 ## Features
 
@@ -19,12 +19,12 @@ This tool solves all of that.
 | Disable sidetone (audio feedback) | ✅ | ✅ |
 | Microphone gain control | ✅ | ✅ |
 | Headphone volume | ✅ | ✅ |
-| Polar pattern selection | ✅ | ✅ |
+| Polar pattern selection | — (use the knob) | — (use the knob) |
 | Mute toggle | ✅ | ✅ |
 | Presets (streaming, podcast, etc.) | ✅ | ✅ |
 | Auto-apply settings on login | — | ✅ (systemd) |
 | Live state monitoring | — | ✅ |
-| Settings persistence | ✅ | ✅ |
+| Settings persistence | ✅ | — |
 | Auto-detect device on plug-in | ✅ | — |
 
 ## Supported Devices
@@ -104,28 +104,25 @@ blueyeti-cli status
 blueyeti-cli sidetone off
 blueyeti-cli sidetone 0
 
-# Set sidetone to a specific level (0-255)
-blueyeti-cli sidetone 64
+# Turn sidetone on at a level (dB, or % of its range)
+blueyeti-cli sidetone -20dB
+blueyeti-cli sidetone 30%
+blueyeti-cli sidetone on       # at its current level
 
-# Adjust gain
-blueyeti-cli gain 128
+# Recording gain (original Yeti: -8 to +14 dB)
+blueyeti-cli gain 3dB
+blueyeti-cli gain 50%
 
-# Set polar pattern
-blueyeti-cli pattern cardioid
-blueyeti-cli pattern stereo
-blueyeti-cli pattern omni
-blueyeti-cli pattern bidirectional
-
-# Mute control
+# Mute recording (sidetone is separate)
 blueyeti-cli mute          # toggle
 blueyeti-cli mute on
 blueyeti-cli mute off
 
-# Headphone volume
-blueyeti-cli volume 200
+# Headphone volume (original Yeti: -40 to 0 dB)
+blueyeti-cli volume -12dB
 
 # Presets
-blueyeti-cli presets       # list available
+blueyeti-cli presets       # list available, with what each sets
 blueyeti-cli preset streaming
 blueyeti-cli preset podcast
 
@@ -135,6 +132,14 @@ blueyeti-cli diag
 # Live monitoring (shows state changes in real-time)
 blueyeti-cli monitor
 ```
+
+Levels need a unit: `dB`, or `%` of the control's range. Plain numbers such as `128` (the old 0–255 scale) are rejected rather than guessed at; `sidetone 0` still means off. The mic snaps each level to its nearest hardware step, and `status` shows the result.
+
+Presets change only the settings they list: `silent_monitor` just turns the sidetone off. When a preset names a polar pattern, the CLI tells you where to turn the knob.
+
+## GUI Settings
+
+The GUI saves your levels to `~/.config/blueyeti/settings.json` and restores them each time it connects to the mic. Mute is not restored. Settings saved by older versions, which used the 0–255 scale, are ignored, so set your levels once after upgrading.
 
 ## Auto-Disable Sidetone on Login
 
@@ -146,21 +151,31 @@ systemctl --user enable blueyeti-autoconfig.service
 systemctl --user start blueyeti-autoconfig.service
 ```
 
-To customize what happens on login, edit `~/.config/systemd/user/blueyeti-autoconfig.service` and change the `ExecStart` line.
+The service runs `blueyeti-cli preset silent_monitor`, which only switches the sidetone off and leaves gain and volume alone. To customize what happens on login, edit `~/.config/systemd/user/blueyeti-autoconfig.service` and change the `ExecStart` line.
 
 ## How It Works
 
 The Blue Yeti exposes two control interfaces over USB:
 
-1. **ALSA Mixer** — The Yeti registers as a standard USB Audio Class device. ALSA exposes mixer controls (Sidetone, Speaker, Mic/Capture) that can be set via `amixer`. This is the most reliable path for sidetone and volume control.
+1. **ALSA Mixer** — The Yeti registers as a standard USB Audio Class device, and `amixer` sets its mixer controls. On the original Yeti:
 
-2. **USB HID** — The physical knobs and buttons communicate via HID feature reports over a `hidraw` device. This is used for polar pattern switching, mute state, and gain readback. The tool sends/receives raw HID feature reports via `ioctl` on `/dev/hidrawN`.
+   | Control | ALSA element |
+   |---|---|
+   | Sidetone on/off | `Mic Playback Switch` (the mic's own loopback to the headphone jack) |
+   | Sidetone level | `Mic Playback Volume` (-30 to +7 dB) |
+   | Mute | `Mic Capture Switch` |
+   | Gain | `Mic Capture Volume` (-8 to +14 dB) |
+   | Headphone volume | `Speaker Playback Volume` (-40 to 0 dB) |
 
-The application uses ALSA as the primary control path (more reliable across firmware versions) and falls back to HID when ALSA controls aren't available.
+   The tool sets each element by its full name, one at a time. amixer's simple `Mic` control covers both the loopback and the capture path, so changing it moves sidetone and gain together. `blueyeti-cli diag` lists the elements it picked on your mic.
+
+   It finds the Yeti's sound card by name: the first card in `/proc/asound/cards` whose name contains "Yeti". Other Blue mics, such as a Snowball, are left alone. If the card stops being the Yeti (unplugged, or another device took its number), the tool stops and reconnects instead of writing to whatever is there.
+
+2. **USB HID** — The Yeti also has a `hidraw` device. Community notes describe a feature-report layout for gain, pattern, and mute, but nobody has confirmed it on real hardware. The tool finds the device and reports it in `diag`, but never writes to it: a wrong guess could change settings unpredictably. A model gets HID control (and with it pattern switching) once its layout is verified and added to `HID_VERIFIED_MODELS` in `blueyeti/device.py`. Even then, the tool only changes one byte of a report it has read back, and never sends a report it built from scratch.
 
 ### Protocol Details
 
-The HID feature report layout (standard Blue Yeti firmware):
+The *unverified* HID feature report layout from community notes (not used yet):
 
 | Byte | Function | Range |
 |------|----------|-------|
@@ -183,17 +198,14 @@ The HID feature report layout (standard Blue Yeti firmware):
 
 ### Sidetone control doesn't work
 
-1. Check which ALSA controls your Yeti exposes: `amixer -c <card_num> scontrols`
-2. Run diagnostics: `blueyeti-cli diag`
-3. Some firmware versions don't expose a dedicated "Sidetone" ALSA control. The tool falls back to using the "Speaker" control, which affects both sidetone and headphone output on those variants.
-4. Try setting via ALSA directly: `amixer -c <card> sset 'Sidetone' 0%`
+1. Run diagnostics: `blueyeti-cli diag`. Under `elements`, `sidetone` should name a control such as `Mic Playback Switch`. If it is `null`, your model names its controls differently.
+2. List every control your Yeti exposes: `amixer -c <card_num> contents`
+3. Try switching it off via ALSA directly: `amixer -c <card> cset name='Mic Playback Switch' off`
+4. If your model uses other names, please open an issue with the `amixer contents` output.
 
 ### Pattern switching doesn't work
 
-Pattern switching requires HID access. Make sure:
-1. udev rules are installed
-2. You can read the HID device: `cat /dev/hidrawN` (should not give "Permission denied")
-3. Run `blueyeti-cli diag` and check that `hid_path` is not null
+Use the pattern knob on the mic. No model's USB pattern control has been verified yet, so `blueyeti-cli pattern` reports that it can't set it, and the GUI's pattern buttons are disabled.
 
 ### Finding your ALSA card number
 
@@ -219,11 +231,20 @@ blueyeti-linux/
 │   ├── device.py          # Core: ALSA + HID device communication
 │   ├── gui.py             # Tkinter GUI application
 │   └── cli.py             # Command-line interface
+├── tests/                 # Tests against a simulated Yeti (no mic needed)
 ├── 70-blueyeti.rules      # udev rules for HID access
 ├── blueyeti-autoconfig.service  # systemd user service
 ├── install.sh             # Automated installer
 ├── uninstall.sh           # Automated uninstaller
 └── README.md
+```
+
+### Running the tests
+
+The tests simulate an original Yeti's mixer and USB devices, so they need no microphone and no extra packages. The GUI tests skip themselves when tkinter or a display isn't available.
+
+```bash
+python3 -m unittest discover -s tests -t .
 ```
 
 ## License
